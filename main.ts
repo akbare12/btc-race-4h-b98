@@ -24,6 +24,7 @@ await runBars({
     const i = s.seq - s.warmupBars;
     for (const f of b.fills) { if (f.status === "filled") { trades++; if (f.client_id.startsWith("pb")) probe = "open"; if (f.client_id.startsWith("ps")) { probe = "cool"; coolUntil = i + 12; } } else if (f.status === "rejected") { if (f.client_id.startsWith("pb")) probe = "idle"; if (f.client_id.startsWith("ps")) probe = "open"; } }
     const c = Number(bar.c) / 100000; closes.push(c); highs.push(Number(bar.h) / 100000); lows.push(Number(bar.l) / 100000);
+    if (probe === "cool" && i > coolUntil) probe = "idle";
     const dep = s.depthAt(SYM); pure.push(dep && dep.length ? Number(dep[0]) / Math.sqrt(Number(bar.c)) : (pure.length ? pure[pure.length - 1] : 0));
     if (s.warmingUp || i < 0) return [];
     emaF = ema(emaF, c, 17); emaS = ema(emaS, c, 42);
@@ -35,13 +36,13 @@ await runBars({
     if (holding) {
       if (val < DUST) return sellQty(qty, "dx" + i);
       if (gainBps <= STOP || (peak >= TRAIL_ARM && gainBps <= peak - TRAIL_BACK) || (entryBar >= 0 && entryBar < 220 && i - entryBar >= 60 && dGain < STALE_GAIN)) { exitCool = i + 5; return sellQty(qty, "ex" + i); }
-      if (trimPend) { trimPend = false; return buyAmt(REBUY, "rb" + i); }
+      if (trimPend) { trimPend = false; if (s.cash >= REBUY) return buyAmt(REBUY, "rb" + i); }
       if (!trimDone && dGain >= WIN_GAIN) { let q = TRIM * 10000000n / BigInt(bar.c); if (q > qty) q = qty; if (q > 0n) { trimPend = true; trimDone = true; return sellQty(q, "tr" + i); } }
-      if (val < FULL && entryOk()) return buyAmt(TRANCHE, "tb" + i);
+      if (val < FULL && s.cash >= TRANCHE && entryOk()) return buyAmt(TRANCHE, "tb" + i);
       return [];
     }
-    if (entryOk() && i > exitCool) { entryBar = i; return buyAmt(TRANCHE, "tb" + i); }
-    if (i >= 200 && trades < 20 && probe === "idle" && i > coolUntil) { probe = "sent"; return buyAmt(PROBE, "pb" + i); }
+    if (entryOk() && i > exitCool && s.cash >= TRANCHE) { entryBar = i; return buyAmt(TRANCHE, "tb" + i); }
+    if (i >= 200 && trades < 20 && probe === "idle" && i > coolUntil && s.cash >= PROBE) { probe = "sent"; return buyAmt(PROBE, "pb" + i); }
     return [];
   },
 });
